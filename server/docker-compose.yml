@@ -1,0 +1,14 @@
+services:
+  wol:
+    build: .
+    image: wol:v2
+    container_name: wol
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      TOKEN: "请改成你自己的密钥"
+      PORT: "8090"
+      TZ: "Asia/Tokyo"
+    volumes:
+      - ./data:/data
+      - ./static:/app/static:ro

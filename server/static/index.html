@@ -1,0 +1,64 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>唤醒中心</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0;background:#0b1220;color:#e8eef7;font-family:system-ui,"PingFang SC",sans-serif}
+main{max-width:1100px;margin:auto;padding:24px 16px}
+header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
+button,input{font:inherit;min-height:44px;border-radius:12px;padding:0 16px;border:1px solid #334766;background:#141f33;color:inherit}
+button{cursor:pointer;white-space:nowrap}h1{display:flex;align-items:center;gap:10px}[hidden]{display:none!important}
+#login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+#lf{width:min(360px,100%);display:flex;flex-direction:column;gap:14px;text-align:center}#lf input{min-height:52px}#lerr{color:#fca5a5;margin:0}
+#found{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px}.grid>p{grid-column:1/-1}.p{background:#2dd4bf;border:0;color:#04201c;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;margin:20px 0}
+.card{background:#141f33;border:1px solid #223150;border-radius:18px;padding:20px;display:flex;flex-direction:column;gap:12px}
+small,p{color:#8a9bb8}.on{color:#4ade80}.row{display:flex;gap:8px}.row>*{flex:1}
+dialog{background:#0f1828;color:inherit;border:1px solid #334766;border-radius:18px;width:min(420px,92vw)}
+dialog form{display:flex;flex-direction:column;gap:10px}
+</style></head><body>
+<section id="login" hidden><form id="lf">
+<div><svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="#2dd4bf" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 3v9M6.3 7a8 8 0 1 0 11.4 0"/></svg></div><h2>唤醒中心</h2>
+<input id="key" type="password" placeholder="访问密钥" aria-label="访问密钥" autocomplete="current-password" required>
+<button type="button" id="eye">显示密钥</button><button class="p">登录</button><p id="lerr" role="alert"></p></form></section>
+<main hidden>
+<header><h1><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#2dd4bf" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 3v9M6.3 7a8 8 0 1 0 11.4 0"/></svg>唤醒中心<small>v2</small></h1><div class="row"><button id="scan">扫描局域网</button><button id="add" class="p">添加设备</button><button id="out">退出登录</button></div></header>
+<p id="msg" role="status"></p><div id="found"></div><div id="list" class="grid"></div><h2>唤醒记录</h2><div id="logs"></div>
+</main>
+<dialog id="dlg"><form method="dialog" id="f">
+<input name="name" placeholder="设备名称" required><input name="mac" placeholder="MAC 地址" required>
+<input name="ip" placeholder="IP 地址（用于显示在线状态）"><label>每天定时唤醒（可不填）</label><input name="time" type="time">
+<button class="p" value="ok">保存设备</button><button value="no" formnovalidate>取消</button></form></dialog>
+<dialog id="ask"><form method="dialog"><p>删除这台设备？</p><button class="p" value="ok">删除设备</button><button value="no">取消</button></form></dialog>
+<script>
+const $=i=>document.getElementById(i);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let key=localStorage.getItem("key")||"";
+async function api(path,method="GET",body){
+  if(!key){showLogin();throw new Error("未登录");}
+  const r=await fetch(path,{method,headers:{Authorization:"Bearer "+encodeURIComponent(key)},body:body&&JSON.stringify(body)});
+  const j=await r.json();
+  if(r.status==401||r.status==429){showLogin(j.error);throw new Error(j.error);}
+  if(!r.ok){$("msg").textContent=j.error;throw new Error(j.error);}
+  return j;
+}
+function showLogin(err=""){key="";localStorage.removeItem("key");$("login").hidden=false;document.querySelector("main").hidden=true;$("lerr").textContent=err;}
+$("eye").onclick=()=>{const t=$("key").type=="password";$("key").type=t?"text":"password";$("eye").textContent=t?"隐藏密钥":"显示密钥";};
+$("lf").onsubmit=async e=>{e.preventDefault();key=$("key").value;await refresh();localStorage.setItem("key",key);$("key").value="";};
+async function refresh(){
+  const d=await api("/api/state");
+  if(!key)return;
+  $("login").hidden=true;document.querySelector("main").hidden=false;
+  $("list").innerHTML=d.devices.map(x=>`<div class="card"><span class="${x.online?"on":""}">● ${x.online?"在线":"离线"}</span><b>${esc(x.name)}</b><small>${esc(x.ip)} ${x.mac}${x.time?"<br>每天 "+x.time+" 唤醒":""}</small><div class="row"><button class="p" data-wake="${x.id}">唤醒</button><button data-del="${x.id}">删除</button></div></div>`).join("")||"<p>还没有设备，点“扫描局域网”或“添加设备”。</p>";
+  $("logs").innerHTML=d.logs.map(l=>`<p>${l.t} ${esc(l.name)}（${l.by}）</p>`).join("");
+}
+function openForm(v={}){$("f").reset();for(const k in v)$("f").elements[k].value=v[k];$("dlg").returnValue="";$("dlg").showModal();}
+$("add").onclick=()=>openForm();
+$("out").onclick=()=>{showLogin();for(const i of ["list","found","logs","msg"])$(i).innerHTML="";};
+$("dlg").onclose=async()=>{if($("dlg").returnValue!="ok")return;await api("/api/devices","POST",Object.fromEntries(new FormData($("f"))));refresh();};
+$("scan").onclick=async()=>{$("msg").textContent="扫描中…";const r=await api("/api/scan");$("msg").textContent="找到 "+r.length+" 台设备，点选添加";
+  $("found").innerHTML=r.map(x=>`<button data-ip="${x.ip}" data-mac="${x.mac}">${x.ip}　${x.mac}</button> `).join("");};
+document.onclick=async e=>{const b=e.target.dataset;
+  if(b.wake){await api("/api/wake/"+b.wake,"POST");$("msg").textContent="唤醒指令已发送，开机通常需要一会儿";refresh();}
+  if(b.del){const q=$("ask");q.returnValue="";q.showModal();q.onclose=async()=>{if(q.returnValue=="ok"){await api("/api/devices/"+b.del,"DELETE");refresh();}};}
+  if(b.mac)openForm({ip:b.ip,mac:b.mac});};
+refresh();setInterval(()=>{if(key)refresh()},15000);
+</script></body></html>
